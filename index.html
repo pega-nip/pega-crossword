@@ -578,7 +578,7 @@ function sendTracking(eventName, extra = {}){
 
 const startBackdrop = document.getElementById('startBackdrop');
 const startError = document.getElementById('startError');
-document.getElementById('startSubmitBtn').addEventListener('click', ()=>{
+document.getElementById('startSubmitBtn').addEventListener('click', async ()=>{
   const name = document.getElementById('pName').value.trim();
   const email = document.getElementById('pEmail').value.trim();
   const college = document.getElementById('pCollege').value.trim();
@@ -593,6 +593,38 @@ document.getElementById('startSubmitBtn').addEventListener('click', ()=>{
     return;
   }
   startError.textContent = '';
+
+  const startSubmitBtn = document.getElementById('startSubmitBtn');
+  startSubmitBtn.disabled = true;
+  startSubmitBtn.textContent = 'Checking\u2026';
+
+  let alreadyPlayed = null;
+  if (TRACKING_URL && TRACKING_URL !== "PASTE_YOUR_APPS_SCRIPT_URL_HERE"){
+    try {
+      const res = await fetch(TRACKING_URL + '?checkEmail=' + encodeURIComponent(email));
+      alreadyPlayed = await res.json();
+    } catch(err){
+      alreadyPlayed = null; // if the check fails, fail open rather than blocking a real participant
+    }
+  }
+
+  if (alreadyPlayed && alreadyPlayed.alreadySubmitted){
+    const m = Math.floor(alreadyPlayed.timeSeconds/60), s = alreadyPlayed.timeSeconds%60;
+    document.querySelector('.start-modal').innerHTML = `
+      <div class="win-trophy" style="font-size:48px;">\u2705</div>
+      <h2>You've already played!</h2>
+      <p>This email already submitted an attempt \u2014 only one attempt per person counts toward results.</p>
+      <div class="win-stats-row" style="margin:18px 0;">
+        <div class="win-stat"><div class="n">${alreadyPlayed.score}/${alreadyPlayed.total}</div><div class="l">Your Score</div></div>
+        <div class="win-stat"><div class="n">${m}:${String(s).padStart(2,'0')}</div><div class="l">Your Time</div></div>
+      </div>
+      <p style="font-size:12px; color:#9FB2CE;">If you think this is a mistake, contact the NIP team.</p>
+    `;
+    return;
+  }
+
+  startSubmitBtn.disabled = false;
+  startSubmitBtn.textContent = 'Start the Challenge \u2192';
   participant = { name, email, college };
   startBackdrop.classList.add('hidden');
   sendTracking('opened');
