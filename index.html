@@ -224,6 +224,8 @@
     border-radius:20px;
     padding:20px;
   }
+  .full-width-btn{ width:100%; margin-bottom:10px; padding:15px; font-size:14px; }
+  .full-width-btn:disabled{ opacity:.45; cursor:not-allowed; transform:none !important; box-shadow:none !important; }
   .controls{ display:flex; gap:10px; }
   #soundBtn{ flex:0 0 46px; padding:12px 0; font-size:15px; }
   button{
@@ -475,12 +477,12 @@
 <canvas id="confettiCanvas"></canvas>
 <div class="win-modal-backdrop" id="winBackdrop">
   <div class="win-modal">
-    <div class="win-trophy">🏆</div>
-    <div class="win-title">Wow, <span class="accent-word" id="winTitleWord">Champion!</span></div>
+    <div class="win-trophy" id="winTrophy">🏆</div>
+    <div class="win-title" id="winTitleLine">Wow, <span class="accent-word" id="winTitleWord">Champion!</span></div>
     <div class="win-subtitle" id="winSubtitle">You just solved every term in the grid.</div>
     <div class="win-stats-row">
+      <div class="win-stat"><div class="n" id="winScoreStat">15/15</div><div class="l">Correct</div></div>
       <div class="win-stat"><div class="n" id="winTimeStat">00:00</div><div class="l">Time</div></div>
-      <div class="win-stat"><div class="n" id="winTermsStat">15/15</div><div class="l">Terms</div></div>
     </div>
     <button class="primary" id="winCloseBtn">Nice! Close</button>
   </div>
@@ -511,9 +513,9 @@
     </div>
     <div class="side">
       <div class="panel">
+        <button class="primary full-width-btn" id="submitBtn">📤 Submit Answers</button>
         <div class="controls">
-          <button class="primary" id="checkBtn">✓ Check</button>
-          <button class="ghost" id="revealBtn">👁 Reveal</button>
+          <button class="ghost" id="checkBtn">✓ Check</button>
           <button class="ghost" id="resetBtn">↺ Reset</button>
           <button class="ghost" id="soundBtn" title="Toggle sound">🔊</button>
         </div>
@@ -846,6 +848,7 @@ const MILESTONE_PHRASES = {
   75: ['🏁 Almost there — final stretch!', '🔔 So close — you can taste it.']
 };
 const WIN_TITLES = ['Champion!', 'Legend!', 'Pega Pro!', 'Grid Master!'];
+const PARTIAL_TITLES = ['Submitted!', 'Nice effort!', 'Good try!', 'Well done!'];
 const WIN_SUBTITLES = [
   'You just solved every term in the grid.',
   'Every single answer, correct. Impressive.',
@@ -855,7 +858,7 @@ const WIN_SUBTITLES = [
 function randomOf(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
 let milestonesShown = new Set();
 
-let wonAlready = false;
+let hasSubmitted = false;
 
 // Live evaluation: as soon as a word is fully typed, its squares light up
 // green (all correct) or red (at least one wrong letter) — no need to press Check.
@@ -935,15 +938,9 @@ function evaluateBoard(showMessage){
   }
   const allCorrect = correct===total;
 
-  if (allCorrect && !wonAlready){
-    wonAlready = true;
-    status.textContent = '🏆 Solved! Check out your results.';
+  if (allCorrect && showMessage){
+    status.textContent = '🎉 Everything checks out — ready to Submit whenever you are!';
     status.className='good';
-    stopTimer();
-    launchConfetti();
-    showWinModal(solvedWords, totalWords);
-    sfxWin();
-    sendTracking('completed', { timeSeconds: seconds, score: solvedWords, total: totalWords, revealsUsed: revealsUsed, hintsClicked: hintsClicked });
   } else if (showMessage && !allCorrect){
     status.textContent = `${correct} of ${total} letters correct so far.`;
     status.className = '';
@@ -956,40 +953,68 @@ document.getElementById('checkBtn').addEventListener('click', ()=>{
   evaluateBoard(true);
 });
 
-let revealsUsed = 0;
-let hintsClicked = 0;
-document.getElementById('revealBtn').addEventListener('click', ()=>{
-  if (!activeWord){
-    clearStatus();
-    status.textContent = 'Click a clue or a square first, then Reveal.';
-    return;
-  }
-  const w = activeWord;
-  for (let i=0;i<w.word.length;i++){
-    const rr = w.row+(w.dir==='down'?i:0);
-    const cc = w.col+(w.dir==='across'?i:0);
-    inputs[rr+','+cc].value = w.word[i];
-  }
-  revealsUsed++;
+document.getElementById('submitBtn').addEventListener('click', ()=>{
+  if (hasSubmitted) return;
+  hasSubmitted = true;
   markActivity();
-  clearStatus();
-  status.textContent = `Revealed ${w.number} ${w.dir}: ${w.word}.`;
-  updateProgress();
-  evaluateBoard();
+
+  let correctWords = 0, attemptedWords = 0;
+  wordCells.forEach(({w, cells})=>{
+    const filled = cells.every(([r,c]) => inputs[r+','+c].value);
+    if (filled) attemptedWords++;
+    const ok = cells.every(([r,c],i) => inputs[r+','+c].value === w.word[i]);
+    if (ok) correctWords++;
+  });
+  const totalWords = wordCells.length;
+  const fullyComplete = correctWords === totalWords;
+
+  stopTimer();
+
+  // Lock the board — this submission is final
+  Object.values(inputs).forEach(inp => inp.disabled = true);
+  const submitBtn = document.getElementById('submitBtn');
+  submitBtn.disabled = true;
+  submitBtn.textContent = '✓ Submitted';
+  document.getElementById('checkBtn').disabled = true;
+
+  if (fullyComplete){
+    launchConfetti();
+    sfxWin();
+    status.textContent = '🏆 Submitted — every answer correct!';
+    status.className = 'good';
+  } else {
+    status.textContent = `📤 Submitted — ${correctWords} of ${totalWords} correct.`;
+    status.className = '';
+  }
+
+  showResultsModal(correctWords, totalWords, fullyComplete);
+  sendTracking('submitted', {
+    timeSeconds: seconds,
+    score: correctWords,
+    attempted: attemptedWords,
+    total: totalWords,
+    hintsClicked: hintsClicked
+  });
 });
 
+let hintsClicked = 0;
+
 document.getElementById('resetBtn').addEventListener('click', ()=>{
-  Object.values(inputs).forEach(i=>i.value='');
+  Object.values(inputs).forEach(i=>{ i.value=''; i.disabled=false; });
   document.querySelectorAll('.cell').forEach(c=>c.classList.remove('correct','incorrect','active-word'));
   document.querySelectorAll('.clue').forEach(c=>c.classList.remove('solved','active'));
   activeWord = null;
   clearStatus();
   updateProgress();
   document.getElementById('wordsN').textContent = '0/'+DATA.words.length;
-  wonAlready = false;
+  hasSubmitted = false;
   wordSoundState = {};
   milestonesShown = new Set();
   document.getElementById('winBackdrop').classList.remove('show');
+  const submitBtn = document.getElementById('submitBtn');
+  submitBtn.disabled = false;
+  submitBtn.textContent = '📤 Submit Answers';
+  document.getElementById('checkBtn').disabled = false;
   resetTimer();
 });
 
@@ -1031,11 +1056,20 @@ function resetTimer(){
 Object.values(inputs).forEach(inp=> inp.addEventListener('focus', startTimerOnce));
 
 // Win banner
-function showWinModal(solvedWords, totalWords){
-  document.getElementById('winTitleWord').textContent = randomOf(WIN_TITLES);
-  document.getElementById('winSubtitle').textContent = randomOf(WIN_SUBTITLES);
+function showResultsModal(correctWords, totalWords, fullyComplete){
+  const trophyEl = document.getElementById('winTrophy');
+  const titleLineEl = document.getElementById('winTitleLine');
+  if (fullyComplete){
+    trophyEl.textContent = '🏆';
+    titleLineEl.innerHTML = 'Wow, <span class="accent-word" id="winTitleWord">' + randomOf(WIN_TITLES) + '</span>';
+    document.getElementById('winSubtitle').textContent = randomOf(WIN_SUBTITLES);
+  } else {
+    trophyEl.textContent = '📤';
+    titleLineEl.innerHTML = '<span class="accent-word" id="winTitleWord">' + randomOf(PARTIAL_TITLES) + '</span>';
+    document.getElementById('winSubtitle').textContent = `You submitted with ${correctWords} of ${totalWords} correct.`;
+  }
+  document.getElementById('winScoreStat').textContent = `${correctWords}/${totalWords}`;
   document.getElementById('winTimeStat').textContent = document.getElementById('timerN').textContent;
-  document.getElementById('winTermsStat').textContent = `${solvedWords}/${totalWords}`;
   document.getElementById('winBackdrop').classList.add('show');
 }
 document.getElementById('winCloseBtn').addEventListener('click', ()=>{
