@@ -542,7 +542,7 @@
 // Replace TRACKING_URL below with your Google Apps Script Web App URL
 // (the one ending in /exec you get after deploying the script).
 // ============================================================
-const TRACKING_URL = "https://script.google.com/macros/s/AKfycbxteL-XEQxV2NhyUOZvCkH4YoKLLCAzkSACtNhx7MSZC9eieowcmWhuwz2-OS_yGgTV4g/exec";
+const TRACKING_URL = "https://script.google.com/macros/s/AKfycbyaZKTkBVQBPg_eYmy9DQzrgRUIDoRwvP5DbUFEiWt1m4Kcc563l3o5FrtMVbL9W-XxIw/exec";
 
 let participant = { name: "", email: "", college: "" };
 
@@ -959,7 +959,10 @@ document.getElementById('submitBtn').addEventListener('click', ()=>{
   markActivity();
 
   let correctWords = 0, attemptedWords = 0;
+  const submittedAnswers = [];
   wordCells.forEach(({w, cells})=>{
+    const typed = cells.map(([r,c]) => inputs[r+','+c].value || '').join('');
+    submittedAnswers.push(typed);
     const filled = cells.every(([r,c]) => inputs[r+','+c].value);
     if (filled) attemptedWords++;
     const ok = cells.every(([r,c],i) => inputs[r+','+c].value === w.word[i]);
@@ -993,7 +996,8 @@ document.getElementById('submitBtn').addEventListener('click', ()=>{
     score: correctWords,
     attempted: attemptedWords,
     total: totalWords,
-    hintsClicked: hintsClicked
+    hintsClicked: hintsClicked,
+    answers: submittedAnswers.join('|')
   });
 });
 
